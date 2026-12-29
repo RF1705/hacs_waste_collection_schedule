@@ -1,5 +1,3 @@
-import datetime
-
 import requests
 from waste_collection_schedule import Collection  # type: ignore[attr-defined]
 from waste_collection_schedule.exceptions import SourceArgumentNotFound
@@ -43,24 +41,19 @@ class Source:
         self._ics = ICS()
 
     def fetch(self) -> list[Collection]:
-        now = datetime.datetime.now().date()
-
         r = requests.get(
-            "https://stadtplan.dresden.de/project/cardo3Apps/IDU_DDStadtplan/abfall/ical.ashx",
-            params={
-                "STANDORT": self._standort,
-                "DATUM_VON": now.strftime("%d.%m.%Y"),
-                "DATUM_BIS": (now + datetime.timedelta(days=365)).strftime("%d.%m.%Y"),
-            },
+            f"{URL}/apps_ext/AbfallApp/rest/collection-calendar/v1/stand/{self._standort}",
+            timeout=30,
         )
+        if r.status_code == 404:
+            raise SourceArgumentNotFound("standort", self._standort)
+        r.raise_for_status()
 
-        if not r.text.startswith("BEGIN:VCALENDAR"):
-            raise SourceArgumentNotFound(
-                "standort",
-                self._standort,
-            )
+        calendar = r.content.decode("utf-8-sig").lstrip()
+        if not calendar.startswith("BEGIN:VCALENDAR"):
+            raise ValueError("Unexpected response from Dresden waste calendar")
 
-        dates = self._ics.convert(r.text)
+        dates = self._ics.convert(calendar)
 
         # example: "Leerung Gelbe Tonne, Bio-Tonne"
 
